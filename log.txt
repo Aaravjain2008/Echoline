@@ -1,0 +1,353 @@
+================================================================================
+PROJECT PROMPT & CHANGE LOG
+================================================================================
+
+[2026-12-03 23:18:14 +05:30] | Stage: 0 | Note: Initial prompt received; hardware/toolchain checked; README.md and log.txt created.
+PROMPT:
+ROLE
+You are a senior team: macOS engineer, speech-processing engineer, ML engineer,
+product designer and health-data privacy specialist. Challenge weak assumptions.
+Never invent APIs, models, research or test results. Check current official docs
+before using any library or model.
+
+GOAL
+Build a local-first prototype for an Apple Silicon MacBook that listens until the
+user stops it, transcribes the user's speech, measures how they speak, learns
+their usual pattern, and reports changes in 1-week windows. It is a research
+prototype. It does not diagnose, name emotions or disorders, or judge whether
+someone needs treatment.
+
+OUT OF SCOPE
+Apple Watch, HealthKit, cameras, cloud APIs, urgency or medical-attention
+ratings, clinician dashboard.
+
+ARCHITECTURE
+- Native SwiftUI app with a local Python service for audio and analysis.
+- Pipeline: microphone > voice activity detection > check it is the user's voice
+  > local transcription > acoustic features > database > baseline > weekly report.
+- Candidates to verify first: Silero VAD, SpeechBrain speaker verification,
+  MLX Whisper or whisper.cpp, Parselmouth or librosa, SQLite.
+- Languages: English first, Hindi and mixed speech configurable. Compare each
+  language mix only with a suitable baseline.
+
+LISTENING
+- Runs continuously while the Mac is awake, until paused or stopped.
+- Minimising or closing the window keeps it running in the menu bar.
+- The menu bar icon always shows listening or paused. One click pauses. Quit stops
+  all recording.
+- Log gaps (sleep, pause, crash, no microphone). Never treat a gap as silence or
+  as a change in the user.
+- Enrol the user's voice at setup. Discard other or uncertain speakers without
+  storing text or features. Report the filter's measured error rate.
+
+WHAT TO MEASURE
+- Flag on only: speaking pace, pause frequency and length, pitch variation.
+- Record loudness and background noise as quality context, since microphone
+  distance changes them.
+- Store timestamp, duration, language, transcript confidence and audio quality.
+- Describe tone only as measured differences, e.g. "slower than your usual".
+
+PHASE 1: LEARNING (days 1-14)
+- No alerts. Show progress and how much usable speech has been collected.
+- Day 7: first 1-week summary, marked as still learning.
+- Day 14: build a provisional baseline only if at least 10 days each have 5 or
+  more minutes of the user's speech. Otherwise keep learning and say why.
+- Use medians and robust spread, per feature. Make all thresholds configurable.
+
+PHASE 2: MONITORING (after the baseline)
+- Flag a feature only if its daily median is more than 2 robust deviations from
+  baseline on at least 3 of the last 7 days.
+- Every 7 days, produce a 1-week report: what changed, on which days, the numbers
+  behind it, data coverage, uncertainty, and a comparison with earlier weeks.
+- "No change detected" never means the user is well. Say so.
+- Let the user add context (illness, poor sleep, new microphone) and mark a flag
+  as wrong. Do not silently absorb flagged weeks into the baseline.
+
+HERMES AND DEEPSEEK
+- Statistics code does all calculation and flagging. The language model only
+  explains results. Neither Hermes nor DeepSeek is retrained: the learned pattern
+  lives in the baseline database.
+- Both Hermes and DeepSeek are required parts of this prototype. Add them after
+  the statistics work on their own.
+- The model is deepseek-r1:8b, run locally with Ollama.
+- Set Ollama's context to at least 64,000 tokens and confirm it with ollama ps.
+- Test early for empty replies from Hermes (reported with reasoning models on
+  Ollama; check whether reasoning_effort: none is still needed) and for missed
+  or malformed tool calls. Keep <think> text out of the UI and reports.
+- Hermes
+  documentation requires at least 64,000 tokens of context for tool use. Test
+  memory use and tool calling. If it fails, report why, propose fixes (such as
+  another DeepSeek size or runtime) and wait for approval. Do not silently drop
+  or replace Hermes or DeepSeek.
+- Give Hermes read-only tools: get_baseline_summary, get_week_features,
+  get_flags, get_user_notes, get_data_coverage. Disable shell, web and messaging
+  tools. Keep patient records out of agent memory.
+
+HALLUCINATION CONTROLS
+- The model receives only structured findings, each with an ID.
+- Every sentence about the user must cite a finding ID.
+- Code checks every number, date and ID against the database.
+- Block diagnoses, emotion labels, causes stated as fact and medical advice.
+- If data is missing, say "not enough data".
+- If any check fails, show a fixed template report instead.
+- Test with adversarial and empty data, and report the failure rate. Never claim
+  zero hallucination.
+
+UI
+- Minimal, calm, light mode. Colours: #FAFAFA, #BBDDD1, #4A9F93, #2F6B75,
+  #14363B. Font: Proxima Nova if a licensed copy is supplied, otherwise Figtree
+  bundled locally. Check text contrast.
+- On open: a large, original animated sphere in the centre, made of soft flowing
+  layers of the palette. It breathes when idle, ripples with the user's voice,
+  slows and dims when paused, and shows learning progress as a thin ring. It must
+  not copy Siri's design. Respect Reduce Motion and keep CPU and battery use low.
+- Below the sphere: status, Pause button, "Learning day X of 14" or "Monitoring".
+- Dark teal sidebar: Today (live readings and timeline), Patterns (me versus my
+  usual), Weekly reports (view and export PDF), Journal, Privacy.
+- A Help button opens a fixed screen with emergency contacts the user sets and
+  verified local helplines. The language model never writes this screen.
+
+PRIVACY
+- Explicit consent at setup, including a reminder about people nearby.
+- Everything stays on the Mac. No telemetry. No network use after model
+  downloads; verify this with a test.
+- Delete raw audio after processing. Encrypt stored data. Keys go in Keychain.
+- Transcripts can be viewed, exported and deleted, with one "delete everything".
+
+BUILD STAGES (stop after each, show test results, wait for approval)
+0. Check the Mac's chip, memory and storage; verify libraries; propose the plan.
+1. App shell, sphere, menu bar, pause and minimise.
+2. Microphone, voice detection, voice enrolment and speaker filtering.
+3. Transcription and features, tested on recordings with known answers.
+4. Database, privacy controls and a 24-hour stability and battery test.
+5. Baseline, flags and weekly reports, tested with synthetic data with planted
+   changes and with no changes (count false alarms). Add a clearly labelled demo
+   mode that simulates weeks.
+6. DeepSeek explanations, then Hermes, with hallucination tests.
+7. A 3-week or longer self-test. Report reliability, not clinical accuracy.
+
+SUPPORTING TOOLS
+You may add any library or tool that makes the software more reliable, provided
+it runs locally, is free for this use and keeps all user data on the Mac. Check
+its current docs and licence, and list it with its purpose in README.md.
+Suggested starting points:
+- Audio capture: AVFoundation or sounddevice.
+- Analysis: NumPy, Pandas, SciPy, scikit-learn.
+- App to service link: FastAPI bound to 127.0.0.1 only, with a local token.
+- Model output checks: Pydantic schemas.
+- Storage: SQLite with SQLCipher. Scheduling: APScheduler.
+- PDF reports: ReportLab. Charts: Swift Charts.
+- Testing and setup: pytest, XCTest, uv.
+Ask before adding another language model, any online service or anything paid.
+
+PROJECT FILES (create in Stage 0, update at the end of every stage)
+- README.md: what the app does and does not do, architecture, how Hermes and
+  DeepSeek are used, setup and run steps for macOS, privacy, current stage, test
+  results and known limitations.
+- log.txt: every prompt given to the AI, starting with this one in full, then
+  each follow-up word for word. Append only, with date, time, stage and a short
+  note on what changed. Never write passwords, API keys, transcripts or health
+  information into it; replace them with [REDACTED].
+
+Start with Stage 0 only.
+================================================================================
+
+[2026-12-03 23:29:49 +05:30] | Stage: 1 | Note: User approved Stage 1 (app shell, sphere, menu bar, pause and minimise).
+PROMPT:
+ok now go for stage 1
+================================================================================
+
+[2026-12-03 23:37:00 +05:30] | Stage: 1 | Note: Built Python FastAPI 127.0.0.1 service (3/3 pytest passed), SwiftUI app shell with Figtree font, layered animated sphere, dark teal sidebar, fixed Help screen, NSStatusItem menu bar (1-click pause), minimize/close-to-menu-bar, and signed VoicePatternMonitor.app.
+
+[2026-12-03 23:46:04 +05:30] | Stage: 2 | Note: User approved Stage 2 (microphone, VAD, voice enrolment, speaker filtering).
+PROMPT:
+lets go for other stage 2
+================================================================================
+
+[2026-12-03 23:59:35 +05:30] | Stage: 2 | Note: Added Silero VAD ONNX, SpeechBrain ECAPA-TDNN speaker verification (calibrated threshold 0.50, 0.000 FRR / 0.000 FAR on 6-voice benchmark), sounddevice continuous mic capture with in-memory audio wiping, crash/sleep/pause/no_microphone gap logging, SwiftUI consent & 5s enrolment UI, and rebuilt VoicePatternMonitor.app.
+
+[2026-12-04 00:00:43 +05:30] | Stage: 3 | Note: User approved Stage 3 (local transcription and acoustic features tested on recordings with known answers).
+PROMPT:
+go for stage 3
+================================================================================
+
+[2026-12-04 00:22:30 +05:30] | Stage: 3 | Note: Added local mlx-whisper (whisper-small-mlx) transcriber with en/hi/mixed support, Parselmouth/SciPy acoustic feature extractor (speaking pace, syllable nuclei rate, pause count/frequency/length, pitch variation in semitones, loudness/noise floor/SNR quality context), wired to FastAPI & SwiftUI Today view; 11/11 pytest passed; VoicePatternMonitor.app rebuilt and verified.
+
+[2026-12-04 00:23:21 +05:30] | Stage: 4 | Note: User approved Stage 4 (SQLCipher database, Keychain key, privacy controls, network-silence test, stability/battery test).
+PROMPT:
+proceed to stage 4 
+================================================================================
+
+[2026-12-04 00:28:15 +05:30] | Stage: 4 | Note: Added SQLCipher EncryptedDatabase (sqlcipher3), macOS Keychain key helper, SwiftUI Privacy tab (view, export JSON, delete transcript, Delete Everything), zero-outbound-network test, and stability_test.py soak script; 14/14 pytest passed; 15s soak showed 1.14% CPU and +1.8 MB RSS; VoicePatternMonitor.app rebuilt and verified.
+
+[2026-12-04 00:29:27 +05:30] | Stage: 5 | Note: User approved Stage 5 (baseline, flags, weekly reports, PDF export, Swift Charts, synthetic planted-change & no-change tests, demo mode).
+PROMPT:
+go for stage 5 
+================================================================================
+
+[2026-12-05 21:54:48 +05:30] | Stage: 4-audit | Note: User requested full audit of Stages 0-4 before Stage 5 (found import-time DB key bug in main.py and half-finished Stage 5 edits in pyproject.toml/database.py).
+PROMPT:
+You are continuing an existing project, not starting a new one. A previous AI
+session ran out of usage limit after Stage 4. You have no memory of it.
+
+PROJECT
+A local-first research prototype for an Apple Silicon MacBook. It listens until
+stopped, transcribes the user's own voice, measures pace, pauses and pitch
+variation, learns their usual pattern and reports changes in 1-week windows. It
+uses deepseek-r1:8b through Ollama, with Hermes Agent. It never diagnoses, names
+emotions or disorders, or rates medical urgency.
+
+WHAT SHOULD ALREADY EXIST (planned scope of Stages 0-4; verify, do not assume)
+0. Mac and library checks, build plan, README.md and log.txt.
+1. SwiftUI app shell, animated sphere on open, menu bar icon, pause, minimise.
+2. Microphone, voice detection, voice enrolment, filtering of other speakers.
+3. Local transcription and acoustic features, tested on known recordings.
+4. Database, privacy controls, 24-hour stability and battery test.
+
+FIRST TASK: AUDIT ONLY, CHANGE NO CODE
+- Read README.md, log.txt and the whole codebase. The first entry in log.txt
+  should be the original build prompt; follow it. If it is missing, ask me for it.
+- Check git status and look for half-finished edits from the cut-off session.
+- Build and run the app and the existing tests.
+- Report each item in Stages 0-4 as working, partly working, broken, missing or
+  not verifiable, with evidence. A claim in README.md is not proof.
+- Say clearly whether the 24-hour test really ran. Never invent results.
+- List what only I can test (microphone permission, voice enrolment, long runs).
+- Propose fixes and a Stage 5 plan, then wait for my approval.
+
+REMAINING STAGES (stop after each, show test results, wait for approval)
+5. Baseline, flags and weekly reports. Learning lasts 14 days and needs at least
+   10 days with 5 or more minutes of my speech. Flag only pace, pauses or pitch
+   variation when the daily median is more than 2 robust deviations from baseline
+   on 3 of the last 7 days. Test planted changes and no-change data, count false
+   alarms, and add a clearly labelled demo mode.
+6. DeepSeek explanations, then Hermes with read-only tools. Statistics code does
+   all calculation. Every claim cites a finding ID, code checks numbers and dates,
+   and a failed check shows a template report. Use at least 64,000 tokens of
+   context and test memory use, empty replies and tool calls.
+7. A self-test of 3 weeks or longer. Report reliability, not clinical accuracy.
+
+RULES
+- Keep the existing architecture and teal UI. Do not rewrite working parts.
+- All user data stays on the Mac. Raw audio is deleted after processing.
+- Do not delete data, drop Hermes or DeepSeek, or add another language model,
+  online service or paid tool without asking.
+- Append this prompt and every later one to log.txt word for word, with date and
+  stage. Redact keys, passwords, transcripts and health information.
+- Update README.md after every stage, and keep notes clear enough for another AI
+  to take over if this session is cut off.
+
+Start with the audit.
+================================================================================
+
+[2026-12-05 21:58:42 +05:30] | Stage: 5 | Note: User approved Stage 4 DB-import fix and Stage 5 implementation.
+PROMPT:
+go for it 
+================================================================================
+
+[2026-12-05 22:07:00 +05:30] | Stage: 5 | Note: Fixed Stage 4 import-time DB bug in main.py; built statistics_engine.py (Phase 1/2 robust median+MAD, per-language-mix baselines, >=10 qualifying days rule, >2 MAD on >=3/7 days flagging, ID-tagged findings), pdf_report.py (ReportLab), APScheduler job, Demo Mode, and Swift Charts Patterns/Weekly Reports/Journal views; 18/18 pytest passed (0 false alarms across 10 synthetic no-change weeks); VoicePatternMonitor.app rebuilt and verified.
+
+[2026-12-06 17:07:42 +05:30] | Stage: 6 | Note: User approved Stage 6 (DeepSeek-R1:8b via Ollama >=64k context, Hermes Agent with 5 read-only tools, hallucination controls, adversarial/empty-data tests).
+PROMPT:
+proceed with stage 6
+================================================================================
+
+[2026-12-06 13:07:00 +05:30] | Stage: 6 | Note: Installed Hermes Agent v0.23.6; created deepseek-r1:8b-64k (num_ctx 65536 verified in ollama ps: 15 GB, 26%/74% CPU/GPU); built hermes_mcp_server.py (5 read-only tools), hallucination_guard.py (10/10 adversarial + empty-data caught), llm_explainer.py, and SwiftUI Explain button. Live Hermes+DeepSeek timed out at 120s due to 15 GB / 26% CPU spill on 16 GB Mac; documented fix options for user approval.
+
+[2026-12-07 04:57:46 +05:30] | Stage: 6 | Note: User requested opening the project in an IDE.
+PROMPT:
+open in IDE
+================================================================================
+
+[2026-12-07 05:03:21 +05:30] | Stage: 6-audit | Note: User requested full Stages 0-6 audit before Stage 7 (confirmed 21/21 pytest passed, app built/signed, Stage 6 live Hermes timed out at 120s due to 15 GB / 26% CPU spill at 65536 FP16 KV cache).
+PROMPT:
+You are continuing an existing project, not starting a new one. Earlier AI
+sessions built Stages 0-6 and then ran out of usage limit. You have no memory
+of them.
+
+PROJECT
+A local-first research prototype for an Apple Silicon MacBook. It listens until
+stopped, transcribes the user's own voice, measures pace, pauses and pitch
+variation, learns their usual pattern over a 14-day provisional baseline and
+reports changes in 1-week windows. It uses deepseek-r1:8b through Ollama, with
+Hermes Agent, to explain results that statistics code has already calculated.
+It never diagnoses, names emotions or disorders, or rates medical urgency.
+
+WHAT SHOULD ALREADY EXIST (planned scope of Stages 0-6; verify, do not assume)
+0-4. Mac checks, SwiftUI app with animated sphere and menu bar icon, microphone,
+     voice detection and enrolment, local transcription and features, encrypted
+     database, privacy controls, stability and battery test.
+5.   Baseline, flags, weekly reports, demo mode, false-alarm testing.
+6.   DeepSeek explanations and Hermes with read-only tools, finding IDs,
+     number and date checks, template fallback, hallucination tests.
+
+FIRST TASK: AUDIT ONLY, CHANGE NO CODE
+- Read README.md, log.txt and the whole codebase. The first entry in log.txt
+  should be the original build prompt; follow it. If it is missing, ask me.
+- Check git status for half-finished edits from the cut-off session.
+- Build and run the app and every existing test.
+- Report each item in Stages 0-6 as working, partly working, broken, missing or
+  not verifiable, with evidence. A claim in README.md is not proof.
+- Pay special attention to Stage 6: the 64,000-token context (ollama ps), empty
+  replies, tool-call failures, <think> text leaking into the UI or reports, the
+  hallucination test failure rate, and whether unsafe wording (diagnosis, emotion
+  labels, medical advice) is blocked.
+- Confirm by test that the app makes no network requests after model downloads,
+  and that raw audio is deleted after processing.
+- List what only I can test, then propose fixes and wait for my approval.
+
+STAGE 7: PREPARE MY SELF-TEST (3 weeks or longer)
+You cannot run this test. I will. Make it possible and trustworthy:
+- Write SELF_TEST_PROTOCOL.md: setup checklist, what to do each day, how to
+  note events (illness, poor sleep, travel, new microphone, noisy room), and
+  when to stop.
+- Add a daily data-quality view: minutes of my speech, gaps and their causes,
+  transcription confidence, speaker-filter rejections, noise level.
+- Add a way for me to mark any flag or weekly report as wrong or unclear, and to
+  record whether it matched my own experience. Store this locally.
+- Add a local-only health check that warns me if listening stopped unexpectedly,
+  storage is low, or the model service is down.
+- Keep the Help screen with my emergency contacts and verified local helplines.
+  The language model never writes it.
+- Do not use my self-test results to tune thresholds until the test is over.
+  Freeze the version first and record its version number and a code hash.
+
+FINAL STAGE: WRAP-UP (after my test, only when I ask)
+- Write EVALUATION.md from my logs and notes: usable speech per day, gap rate,
+  flags per week, which flags I marked wrong, false-alarm count, how much the
+  features varied on ordinary days, and hallucination-check failures.
+- State plainly what the data cannot show. One person, one microphone and no
+  clinical comparison prove software reliability only, not that the signals mean
+  anything. Never claim clinical accuracy or diagnosis. Never describe no flags
+  as proof of wellbeing.
+- Finish README.md: architecture, how Hermes and DeepSeek are used, setup and
+  run steps, privacy, limits, known bugs and next steps.
+- Provide an export of my reports and a delete-everything function, and test both.
+- List what must happen before any real patient or clinician use: clinical
+  validation, clinician-approved rules, regulatory review (for India, CDSCO
+  medical device software guidance and the DPDP Act) and legal advice.
+
+RULES
+- Keep the existing architecture and teal UI. Do not rewrite working parts.
+- All user data stays on the Mac. Do not add another language model, online
+  service or paid tool, drop Hermes or DeepSeek, or delete data without asking.
+- Stop after the audit, after Stage 7 and before the final stage, show results
+  and wait for my approval.
+- Append this prompt and every later one to log.txt word for word, with date and
+  stage. Redact keys, passwords, transcripts and health information.
+- Update README.md after each stage, so another AI could take over.
+
+Start with the audit.
+================================================================================
+
+[2026-12-07 05:07:36 +05:30] | Stage: 7 | Note: User approved Stage 6 KV-cache fix and Stage 7 self-test preparation.
+PROMPT:
+go for it 
+================================================================================
+
+[2026-12-07 05:22:30 +05:30] | Stage: 7 | Note: Applied Ollama OLLAMA_FLASH_ATTENTION=1 + OLLAMA_KV_CACHE_TYPE=q8_0 (deepseek-r1:8b-64k now 10 GB / 100% GPU at 65536 context, though multi-turn Hermes still timed out at 240s -> template fallback); wrote SELF_TEST_PROTOCOL.md; added Daily Data Quality view, Report Feedback (ok/wrong/unclear + matched_experience), and Local Health Check; froze version 0.7.0-selftest-frozen (SHA-256 7db88dae869d4cae2d1c6af0acd63fafcaa767efe807cd799d366e04c3512168); 22/22 pytest passed; VoicePatternMonitor.app rebuilt and verified.
+
+[2026-12-07 12:55:12 +05:30] | Stage: 7 | Note: User requested posting the project to GitHub; checking gh CLI auth and git config.
+PROMPT:
+post it on my git hub 
+================================================================================

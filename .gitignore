@@ -1,0 +1,22 @@
+# Python & uv
+backend/.venv/
+backend/.state/
+backend/models/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Encrypted databases & local state
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# Swift / macOS build artifacts
+build/
+.build-swift/
+.build/
+*.xcodeproj
+
+# macOS
+.DS_Store
